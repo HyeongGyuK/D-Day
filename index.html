@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D-Day</title>
+<style>
+  /* 외부 글꼴·스크립트 없이 동작 (노션 앱 임베드에서도 가볍게) */
+  :root { --accent: #ff626a; --bg: #0b0b12; --fg: #f5f5f7; --sub: #9a9aab; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Segoe UI", sans-serif;
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  body.light { --bg: #ffffff; --fg: #111118; --sub: #6b6b7b; }
+  body.transparent { --bg: transparent; }
+  .wrap { text-align: center; padding: 4vh 4vw; width: 100%; box-sizing: border-box; }
+  .label {
+    font-size: clamp(11px, min(4.2vw, 8vh), 22px); font-weight: 700; letter-spacing: .18em;
+    color: var(--sub); text-transform: uppercase; margin-bottom: .35em;
+  }
+  .count {
+    font-size: clamp(36px, min(19vw, 40vh), 132px); font-weight: 900; line-height: 1;
+    font-variant-numeric: tabular-nums; letter-spacing: .02em; color: var(--accent);
+  }
+  body.neon .count {
+    color: #fff;
+    text-shadow:
+      0 0 .04em #fff,
+      0 0 .12em var(--accent), 0 0 .25em var(--accent),
+      0 0 .5em var(--accent), 0 0 .9em var(--accent);
+  }
+  body.neon.light .count { color: var(--accent); text-shadow: 0 0 .25em color-mix(in srgb, var(--accent) 45%, transparent); }
+  .time {
+    font-size: clamp(14px, 5vw, 30px); font-weight: 700; margin-top: .35em;
+    font-variant-numeric: tabular-nums; color: var(--fg); opacity: .9;
+  }
+  .date { font-size: clamp(11px, 3.4vw, 17px); color: var(--sub); margin-top: .55em; letter-spacing: .04em; }
+  .hidden { display: none; }
+</style>
+</head>
+<body class="neon">
+  <div class="wrap">
+    <div class="label" id="label">D-Day</div>
+    <div class="count" id="count">D-0</div>
+    <div class="time hidden" id="time"></div>
+    <div class="date" id="date"></div>
+  </div>
+<script>
+  // ───────── 설정: 주소 뒤 ?date=...&label=... 로 바꿀 수 있어요 ─────────
+  // date   : 목표 날짜 YYYY-MM-DD           (기본 2027-01-16)
+  // label  : 위에 보이는 문구               (기본 "썸데이 D-Day")
+  // accent : 강조색 (# 없이)                (기본 ff626a)
+  // theme  : dark | light | transparent      (기본 dark)
+  // style  : neon | plain                    (기본 neon)
+  // units  : d (일만) | dhms (일+시:분:초)   (기본 d)
+  // after  : countup (D+n) | zero (D-DAY 유지) (기본 countup)
+  // showdate : 1 | 0 (아래 날짜 표시)        (기본 1)
+  // tz     : 시간대                          (기본 Asia/Seoul)
+  const q = new URLSearchParams(location.search);
+  const cfg = {
+    date: q.get("date") || "2027-01-16",
+    label: q.get("label") ?? "썸데이 D-Day",
+    accent: "#" + (q.get("accent") || "ff626a").replace(/^#/, ""),
+    theme: q.get("theme") || "dark",
+    style: q.get("style") || "neon",
+    units: q.get("units") || "d",
+    after: q.get("after") || "countup",
+    showdate: q.get("showdate") !== "0",
+    tz: q.get("tz") || "Asia/Seoul"
+  };
+  document.documentElement.style.setProperty("--accent", cfg.accent);
+  document.body.className = [cfg.style === "neon" ? "neon" : "", cfg.theme === "light" ? "light" : "", cfg.theme === "transparent" ? "transparent" : ""].join(" ").trim();
+
+  const $ = id => document.getElementById(id);
+  $("label").textContent = cfg.label;
+  if (!cfg.label) $("label").classList.add("hidden");
+
+  // 지정한 시간대 기준 "오늘 날짜"와 현재 시각
+  function nowInTz() {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: cfg.tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })
+      .formatToParts(new Date()).reduce((o, p) => (o[p.type] = p.value, o), {});
+    return { y: +parts.year, m: +parts.month, d: +parts.day, h: +parts.hour % 24, mi: +parts.minute, s: +parts.second };
+  }
+  const [ty, tm, td] = cfg.date.split("-").map(Number);
+  const targetUTC = Date.UTC(ty, tm - 1, td);
+  const week = ["일", "월", "화", "수", "목", "금", "토"];
+  if (cfg.showdate && ty) {
+    const wd = new Date(targetUTC).getUTCDay();
+    $("date").textContent = `${ty}.${String(tm).padStart(2, "0")}.${String(td).padStart(2, "0")} (${week[wd]})`;
+  } else $("date").classList.add("hidden");
+
+  function render() {
+    const n = nowInTz();
+    const todayUTC = Date.UTC(n.y, n.m - 1, n.d);
+    const days = Math.round((targetUTC - todayUTC) / 86400000);
+    let text;
+    if (days > 0) text = "D-" + days;
+    else if (days === 0) text = "D-DAY";
+    else text = cfg.after === "zero" ? "D-DAY" : "D+" + Math.abs(days);
+    $("count").textContent = text;
+
+    if (cfg.units === "dhms" && days > 0) {
+      // 목표일 0시까지 남은 시간
+      const secLeft = (days - 1) * 86400 + (86400 - (n.h * 3600 + n.mi * 60 + n.s));
+      const d = Math.floor(secLeft / 86400), h = Math.floor(secLeft % 86400 / 3600), mi = Math.floor(secLeft % 3600 / 60), s = secLeft % 60;
+      $("time").textContent = `${d}일 ${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      $("time").classList.remove("hidden");
+    } else $("time").classList.add("hidden");
+  }
+  render();
+  setInterval(render, cfg.units === "dhms" ? 1000 : 30000);
+</script>
+</body>
+</html>
